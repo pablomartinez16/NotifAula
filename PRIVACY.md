@@ -17,3 +17,7 @@
 
 ## 3. Eliminación de datos
 El usuario puede eliminar en cualquier momento la totalidad de los datos almacenados (cookies, credenciales cifradas e historial de avisos) pulsando el botón **Cerrar sesión** dentro de la aplicación/script o desinstalándola de su dispositivo.
+
+## 4. Página web informativa (`pablomartinez16.github.io/NotifAula`)
+- La página web informativa es un sitio estático alojado en **GitHub Pages** y **no utiliza cookies propias, formularios ni herramientas de analítica o seguimiento**.
+- Para mostrar la tipografía *Catamaran*, el navegador del visitante realiza una petición a **Google Fonts** (`fonts.googleapis.com` / `fonts.gstatic.com`), lo que implica la transmisión técnica estándar de la dirección IP a Google conforme a la [Política de Privacidad de Google](https://policies.google.com/privacy). La aplicación Android no realiza ninguna petición a Google Fonts (incluye la fuente empaquetada localmente).
