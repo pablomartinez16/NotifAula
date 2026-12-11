@@ -649,23 +649,27 @@ Hola, podéis entregarlo hasta el viernes a las 23:59...</div>
       </div>
     </section>
 
-    <!-- PRIVACIDAD -->
-    <section class="container">
+    <!-- PRIVACIDAD Y SEGURIDAD -->
+    <section id="privacidad" class="container">
       <div class="privacy-box">
         <div>
-          <h3>🔒 100 % Privada: tus datos nunca salen de tu móvil</h3>
+          <h3>🔒 100 % Privada y auditable: tus datos nunca salen de tu móvil</h3>
           <p>
-            NotifAula se conecta directamente desde tu teléfono Android a <code>https://aulavirtual.ual.es</code>. No existe ningún servidor intermedio propio ni de terceros.
+            NotifAula funciona <strong>exclusivamente en tu teléfono Android</strong> conectándose directamente a <code>https://aulavirtual.ual.es</code>. <strong>No existe ningún servidor intermedio</strong> propio ni de terceros, ni se envía absolutamente ningún dato a fuera de la UAL.
           </p>
           <ul class="privacy-list">
-            <li>✔ <strong>Nunca ve ni guarda tu contraseña:</strong> inicias sesión en la página oficial de la UAL.</li>
-            <li>✔ <strong>Sesión cifrada con AES-256:</strong> la cookie de sesión se guarda en el almacenamiento cifrado de Android.</li>
-            <li>✔ <strong>Código abierto auditable (MIT):</strong> cualquiera puede revisar el código fuente completo en GitHub.</li>
+            <li>✔ <strong>Inicio de sesión directo en la web oficial de la UAL:</strong> te autenticas en <code>https://aulavirtual.ual.es</code> mostrando siempre la dirección y el candado HTTPS.</li>
+            <li>✔ <strong>Sin inyección de JavaScript ni lectura de tu contraseña:</strong> la app no inyecta código (<code>evaluateJavascript</code> / <code>addJavascriptInterface</code>), no intercepta el formulario ni lee jamás lo que escribes. Solo detecta cuando la UAL te redirige a <code>/ultra</code> tras iniciar sesión.</li>
+            <li>✔ <strong>Sesión cifrada localmente (AES-256):</strong> únicamente conserva la cookie de sesión de Blackboard en el almacenamiento cifrado de tu propio móvil (<code>EncryptedSharedPreferences</code> + Android Keystore). Al cerrar sesión se borra todo.</li>
+            <li>✔ <strong>Cero analíticas y código 100 % abierto (MIT):</strong> sin rastreadores ni SDKs de terceros. Cualquier estudiante o técnico puede comprobarlo directamente en el código de <a href="https://github.com/pablomartinez16/NotifAula/blob/main/app/src/main/java/es/ual/notifier/ui/screens/LoginScreen.kt" target="_blank" rel="noopener" style="color: #93C5FD; text-decoration: underline;">LoginScreen.kt</a> y en la <a href="https://github.com/pablomartinez16/NotifAula/blob/main/PRIVACY.md" target="_blank" rel="noopener" style="color: #93C5FD; text-decoration: underline;">Política de Privacidad</a>.</li>
           </ul>
         </div>
-        <div>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
           <a id="bottom-download-link" href="https://github.com/pablomartinez16/NotifAula/releases/latest" class="btn btn-primary" style="width: 100%; padding: 15px 20px;" target="_blank" rel="noopener">
             ⬇ Ir a GitHub Releases
+          </a>
+          <a href="https://github.com/pablomartinez16/NotifAula/blob/main/app/src/main/java/es/ual/notifier/ui/screens/LoginScreen.kt" class="btn btn-secondary" style="width: 100%; padding: 12px 16px; background: rgba(255,255,255,0.08); color: #E2E8F0; border-color: rgba(255,255,255,0.2);" target="_blank" rel="noopener">
+            🔍 Auditar LoginScreen.kt en GitHub
           </a>
         </div>
       </div>
