@@ -16,7 +16,7 @@
  * ============================================================================
  */
 
-const SCRIPT_VERSION = "1.1.0-beta.2";
+const SCRIPT_VERSION = "1.1.0-beta.3";
 const HOST = "aulavirtual.ual.es";
 const BASE_URL = `https://${HOST}`;
 const ULTRA_URL = `${BASE_URL}/ultra/`;
@@ -373,24 +373,13 @@ function createApiClient(wvOrNull) {
   };
 }
 
-function extractSetCookiePairs(headersObj) {
-  const pairs = [];
-  if (!headersObj) return pairs;
+function getHeaderCI(headersObj, targetName) {
+  if (!headersObj) return "";
+  const lower = targetName.toLowerCase();
   for (const [k, v] of Object.entries(headersObj)) {
-    if (String(k).toLowerCase() === "set-cookie" && v) {
-      const raw = String(v);
-      // Soporta valores entrecomillados con comas (como BbRouter="expires:...,xsrf:...")
-      const regex = /(?:^|,\s*)([A-Za-z0-9_.-]+)=("[^"]*"|[^;,\r\n]*)/g;
-      let m;
-      while ((m = regex.exec(raw)) !== null) {
-        const name = m[1].trim();
-        if (!/^(expires|path|domain|max-age|samesite|secure|httponly)$/i.test(name)) {
-          pairs.push({ name, value: m[2].trim() });
-        }
-      }
-    }
+    if (String(k).toLowerCase() === lower && v) return String(v);
   }
-  return pairs;
+  return "";
 }
 
 /**
@@ -414,24 +403,29 @@ async function interactiveLogin() {
   const password = form.textFieldValue(1) || "";
   if (!username || !password) return null;
 
+  let debugStatus = "";
   try {
-    // 1) GET inicial para obtener cookies de sesión previas y el nonce del formulario
+    const ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+    // 1) GET inicial para obtener las cookies nativas (BbRouter/JSESSIONID/AWSALB) y el nonce del formulario
     const getReq = new Request(`${BASE_URL}/webapps/login/`);
     getReq.method = "GET";
     getReq.timeoutInterval = 15;
-    getReq.headers = { "Accept": "text/html,application/xhtml+xml" };
+    getReq.headers = {
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "User-Agent": ua
+    };
     const html = await getReq.loadString();
 
     let cookieStr = "";
-    if (getReq.response) {
-      cookieStr = mergeCookieString(cookieStr, getReq.response.cookies || []);
-      cookieStr = mergeCookieString(cookieStr, extractSetCookiePairs(getReq.response.headers));
+    if (getReq.response && Array.isArray(getReq.response.cookies)) {
+      cookieStr = mergeCookieString(cookieStr, getReq.response.cookies);
     }
 
     const nonceMatch = String(html || "").match(/name="blackboard\.platform\.security\.NonceUtil\.nonce\.ajax"\s+value="([^"]+)"/);
     const nonce = (nonceMatch && nonceMatch[1]) || "";
 
-    // 2) POST al formulario oficial de Blackboard deteniendo el redirect 302 para capturar Set-Cookie: BbRouter
+    // 2) POST al formulario oficial de Blackboard deteniendo el 302 para capturar las cookies de cada salto
     const params = [
       `user_id=${encodeURIComponent(username)}`,
       `password=${encodeURIComponent(password)}`,
@@ -448,33 +442,39 @@ async function interactiveLogin() {
     postReq.timeoutInterval = 20;
     postReq.headers = {
       "Content-Type": "application/x-www-form-urlencoded",
-      "Accept": "text/html,application/xhtml+xml",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Origin": BASE_URL,
       "Referer": `${BASE_URL}/webapps/login/`,
+      "User-Agent": ua,
       "Cookie": cookieStr
     };
     postReq.body = params.join("&");
-    postReq.onRedirect = () => null; // Capturar cookies del 302 (BbRouter) antes de redirigir
+    postReq.onRedirect = () => null;
 
     await postReq.loadString();
-    if (postReq.response) {
-      cookieStr = mergeCookieString(cookieStr, extractSetCookiePairs(postReq.response.headers));
-      cookieStr = mergeCookieString(cookieStr, postReq.response.cookies || []);
+    let status = (postReq.response && postReq.response.statusCode) || 0;
+    let loc = getHeaderCI(postReq.response && postReq.response.headers, "location");
+    if (postReq.response && Array.isArray(postReq.response.cookies)) {
+      cookieStr = mergeCookieString(cookieStr, postReq.response.cookies);
     }
+    debugStatus = `POST=${status},loc=${loc ? loc.slice(0, 40) : "none"}`;
 
-    // Si Blackboard redirigió con Location, hacemos 1 salto opcional si aún no llegó BbRouter
-    const loc = postReq.response && (postReq.response.headers["Location"] || postReq.response.headers["location"]);
-    if (loc && !cookieStr.includes("BbRouter=")) {
+    // Seguir hasta 3 redirecciones (301/302/303) acumulando cookies nativas en cada salto
+    let hops = 0;
+    while (loc && status >= 300 && status < 400 && hops < 3) {
+      hops++;
       const nextUrl = loc.startsWith("http") ? loc : `${BASE_URL}${loc.startsWith("/") ? "" : "/"}${loc}`;
+      if (nextUrl.includes("/webapps/login")) break;
       const hopReq = new Request(nextUrl);
       hopReq.method = "GET";
       hopReq.timeoutInterval = 15;
-      hopReq.headers = { "Cookie": cookieStr };
+      hopReq.headers = { "Cookie": cookieStr, "User-Agent": ua };
       hopReq.onRedirect = () => null;
       await hopReq.loadString();
-      if (hopReq.response) {
-        cookieStr = mergeCookieString(cookieStr, extractSetCookiePairs(hopReq.response.headers));
-        cookieStr = mergeCookieString(cookieStr, hopReq.response.cookies || []);
+      status = (hopReq.response && hopReq.response.statusCode) || 0;
+      loc = getHeaderCI(hopReq.response && hopReq.response.headers, "location");
+      if (hopReq.response && Array.isArray(hopReq.response.cookies)) {
+        cookieStr = mergeCookieString(cookieStr, hopReq.response.cookies);
       }
     }
 
@@ -493,9 +493,11 @@ async function interactiveLogin() {
 
     return await resolveUserInfo(api, me);
   } catch (e) {
+    const hasBb = getSavedCookies().includes("BbRouter=");
+    const hasXsrf = Boolean(extractXsrfFromCookies(getSavedCookies()));
     const a = new Alert();
     a.title = "No se pudo iniciar sesión";
-    a.message = "Comprueba que tu usuario (sin @inlumine.ual.es) y contraseña de la UAL sean correctos y vuelve a intentarlo.";
+    a.message = `Comprueba que tu usuario (sin @inlumine.ual.es) y contraseña de la UAL sean correctos.\n\n[Info beta: ${debugStatus || String(e.message)} | bb=${hasBb ? "sí" : "no"} | xsrf=${hasXsrf ? "sí" : "no"}]`;
     a.addAction("Entendido");
     await a.present();
     return null;
