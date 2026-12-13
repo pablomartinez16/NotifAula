@@ -4,7 +4,7 @@
 
 /**
  * ============================================================================
- * 🔔 NotifAula para iOS (Scriptable) — v1.0.0
+ * 🔔 NotifAula para iOS (Scriptable) — v1.1.0-beta.3
  * ============================================================================
  * Recibe notificaciones del Aula Virtual de la UAL (aulavirtual.ual.es) en tu
  * iPhone y ábrelas directamente en Safari con un toque.
