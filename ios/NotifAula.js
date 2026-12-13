@@ -16,7 +16,7 @@
  * ============================================================================
  */
 
-const SCRIPT_VERSION = "1.1.0-beta.1";
+const SCRIPT_VERSION = "1.1.0-beta.2";
 const HOST = "aulavirtual.ual.es";
 const BASE_URL = `https://${HOST}`;
 const ULTRA_URL = `${BASE_URL}/ultra/`;
@@ -25,6 +25,7 @@ const KEYCHAIN_USER_KEY = "notifaula_user_info";
 const KEYCHAIN_COOKIES_KEY = "notifaula_cookies";
 const WIDGET_REFRESH_MS = 5 * 60 * 1000; // Refresco solicitado para el Widget: 5 min
 const SHORTCUT_DEBOUNCE_MS = 4 * 60 * 1000; // Mínimo 4 min entre ejecuciones en segundo plano (~5 min reales sin saltar ciclos)
+const EXPIRED_NOTIF_COOLDOWN_MS = 6 * 60 * 60 * 1000; // Máximo 1 aviso de sesión caducada cada 6 horas
 
 const LOWERCASE_WORDS = new Set([
   "de", "del", "la", "las", "el", "los", "y", "e", "o", "u", "a", "en", "con", "por", "para", "al"
@@ -273,14 +274,26 @@ async function sendNotification(item, index = 0) {
 }
 
 async function sendSessionExpiredNotification() {
-  const n = new Notification();
-  n.identifier = "notifaula_session_expired";
-  n.title = "⚠️ Sesión del Aula Virtual caducada";
-  n.body = "Abre Scriptable → NotifAula para volver a iniciar sesión.";
-  n.openURL = "scriptable:///run/" + encodeURIComponent(Script.name());
-  n.sound = "default";
-  n.setTriggerDate(new Date(Date.now() + 1500));
-  await n.schedule();
+  const state = loadState();
+  const now = Date.now();
+  // Cooldown de 6 horas para no molestar en cada apertura/cierre de apps en Atajos
+  if (state.lastExpiredNotif && (now - state.lastExpiredNotif) < EXPIRED_NOTIF_COOLDOWN_MS) {
+    return;
+  }
+  state.lastExpiredNotif = now;
+  saveState(state);
+  try {
+    const n = new Notification();
+    n.identifier = "notifaula_session_expired";
+    n.title = "⚠️ Sesión del Aula Virtual caducada";
+    n.body = "Abre Scriptable → NotifAula para volver a iniciar sesión.";
+    n.openURL = "scriptable:///run/" + encodeURIComponent(Script.name());
+    n.sound = "default";
+    n.setTriggerDate(new Date(Date.now() + 1500));
+    await n.schedule();
+  } catch (e) {
+    // Ignorar
+  }
 }
 
 // ───────────────────────── Login y Motor WebKit ─────────────────────────
@@ -335,7 +348,7 @@ async function apiGetWithRequest(pathAndQuery) {
   if (req.response && Array.isArray(req.response.cookies) && req.response.cookies.length > 0) {
     saveCookies(mergeCookieString(cookieStr, req.response.cookies));
   }
-  if (status === 401 || status === 403) {
+  if (status === 401 || (status === 403 && fullUrl.includes("/users/me"))) {
     throw new Error("SESSION_EXPIRED");
   }
   if (status < 200 || status >= 300) {
@@ -360,41 +373,133 @@ function createApiClient(wvOrNull) {
   };
 }
 
-/**
- * Abre la web oficial de aulavirtual.ual.es para que el usuario inicie sesión
- * y verifica la sesión contra /learn/api/v1/users/me.
- */
-async function interactiveLogin() {
-  const wv = new WebView();
-  await wv.loadURL(ULTRA_URL);
-  await wv.present(false);
-
-  // Al cerrar el WebView tras entrar en /ultra, verificamos la sesión dentro de WebKit
-  let me = null;
-  try {
-    me = await evaluateApiInWebView(wv, "/learn/api/v1/users/me");
-  } catch (e) {
-    me = null;
-  }
-  if (!me || !me.id) {
-    try {
-      await wv.loadURL(`${BASE_URL}/learn/api/v1/utilities/timeUntilBbSessionInactive?forceLogout=false`);
-      me = await evaluateApiInWebView(wv, "/learn/api/v1/users/me");
-    } catch (e) {
-      me = null;
+function extractSetCookiePairs(headersObj) {
+  const pairs = [];
+  if (!headersObj) return pairs;
+  for (const [k, v] of Object.entries(headersObj)) {
+    if (String(k).toLowerCase() === "set-cookie" && v) {
+      const raw = String(v);
+      // Soporta valores entrecomillados con comas (como BbRouter="expires:...,xsrf:...")
+      const regex = /(?:^|,\s*)([A-Za-z0-9_.-]+)=("[^"]*"|[^;,\r\n]*)/g;
+      let m;
+      while ((m = regex.exec(raw)) !== null) {
+        const name = m[1].trim();
+        if (!/^(expires|path|domain|max-age|samesite|secure|httponly)$/i.test(name)) {
+          pairs.push({ name, value: m[2].trim() });
+        }
+      }
     }
   }
-  if (!me || !me.id) {
+  return pairs;
+}
+
+/**
+ * Inicia sesión directamente contra https://aulavirtual.ual.es/webapps/login/
+ * usando Request para poder guardar la cookie persistente BbRouter (HttpOnly)
+ * en el Keychain de iOS. La contraseña NO se guarda en ningún sitio.
+ */
+async function interactiveLogin() {
+  const form = new Alert();
+  form.title = "🔑 Iniciar sesión (UAL)";
+  form.message = "Se conecta directamente a https://aulavirtual.ual.es. Tu contraseña NO se guarda; solo se conserva la cookie de sesión cifrada en el Keychain de tu iPhone.";
+  form.addTextField("Usuario UAL (sin @inlumine.ual.es)", "");
+  form.addSecureTextField("Contraseña", "");
+  form.addAction("Entrar");
+  form.addCancelAction("Cancelar");
+
+  const btn = await form.presentAlert();
+  if (btn !== 0) return null;
+
+  const username = (form.textFieldValue(0) || "").trim();
+  const password = form.textFieldValue(1) || "";
+  if (!username || !password) return null;
+
+  try {
+    // 1) GET inicial para obtener cookies de sesión previas y el nonce del formulario
+    const getReq = new Request(`${BASE_URL}/webapps/login/`);
+    getReq.method = "GET";
+    getReq.timeoutInterval = 15;
+    getReq.headers = { "Accept": "text/html,application/xhtml+xml" };
+    const html = await getReq.loadString();
+
+    let cookieStr = "";
+    if (getReq.response) {
+      cookieStr = mergeCookieString(cookieStr, getReq.response.cookies || []);
+      cookieStr = mergeCookieString(cookieStr, extractSetCookiePairs(getReq.response.headers));
+    }
+
+    const nonceMatch = String(html || "").match(/name="blackboard\.platform\.security\.NonceUtil\.nonce\.ajax"\s+value="([^"]+)"/);
+    const nonce = (nonceMatch && nonceMatch[1]) || "";
+
+    // 2) POST al formulario oficial de Blackboard deteniendo el redirect 302 para capturar Set-Cookie: BbRouter
+    const params = [
+      `user_id=${encodeURIComponent(username)}`,
+      `password=${encodeURIComponent(password)}`,
+      `login=${encodeURIComponent("Iniciar sesión")}`,
+      `action=login`,
+      `new_loc=`
+    ];
+    if (nonce) {
+      params.push(`blackboard.platform.security.NonceUtil.nonce.ajax=${encodeURIComponent(nonce)}`);
+    }
+
+    const postReq = new Request(`${BASE_URL}/webapps/login/`);
+    postReq.method = "POST";
+    postReq.timeoutInterval = 20;
+    postReq.headers = {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Accept": "text/html,application/xhtml+xml",
+      "Origin": BASE_URL,
+      "Referer": `${BASE_URL}/webapps/login/`,
+      "Cookie": cookieStr
+    };
+    postReq.body = params.join("&");
+    postReq.onRedirect = () => null; // Capturar cookies del 302 (BbRouter) antes de redirigir
+
+    await postReq.loadString();
+    if (postReq.response) {
+      cookieStr = mergeCookieString(cookieStr, extractSetCookiePairs(postReq.response.headers));
+      cookieStr = mergeCookieString(cookieStr, postReq.response.cookies || []);
+    }
+
+    // Si Blackboard redirigió con Location, hacemos 1 salto opcional si aún no llegó BbRouter
+    const loc = postReq.response && (postReq.response.headers["Location"] || postReq.response.headers["location"]);
+    if (loc && !cookieStr.includes("BbRouter=")) {
+      const nextUrl = loc.startsWith("http") ? loc : `${BASE_URL}${loc.startsWith("/") ? "" : "/"}${loc}`;
+      const hopReq = new Request(nextUrl);
+      hopReq.method = "GET";
+      hopReq.timeoutInterval = 15;
+      hopReq.headers = { "Cookie": cookieStr };
+      hopReq.onRedirect = () => null;
+      await hopReq.loadString();
+      if (hopReq.response) {
+        cookieStr = mergeCookieString(cookieStr, extractSetCookiePairs(hopReq.response.headers));
+        cookieStr = mergeCookieString(cookieStr, hopReq.response.cookies || []);
+      }
+    }
+
+    saveCookies(cookieStr);
+
+    // 3) Verificar la sesión directamente con Request contra /learn/api/v1/users/me
+    const api = createApiClient(null);
+    const me = await api.get("/learn/api/v1/users/me");
+    if (!me || !me.id) {
+      throw new Error("INVALID_LOGIN");
+    }
+
+    const state = loadState();
+    state.lastExpiredNotif = 0;
+    saveState(state);
+
+    return await resolveUserInfo(api, me);
+  } catch (e) {
     const a = new Alert();
-    a.title = "Sesión no detectada";
-    a.message = "Inicia sesión hasta que cargue la página principal de tus cursos en el Aula Virtual (https://aulavirtual.ual.es/ultra) y vuelve a intentarlo.";
+    a.title = "No se pudo iniciar sesión";
+    a.message = "Comprueba que tu usuario (sin @inlumine.ual.es) y contraseña de la UAL sean correctos y vuelve a intentarlo.";
     a.addAction("Entendido");
     await a.present();
     return null;
   }
-
-  await captureCookiesFromWebView(wv);
-  return await resolveUserInfo(createApiClient(wv), me);
 }
 
 /**
@@ -422,7 +527,7 @@ async function evaluateApiInWebView(wv, pathAndQuery) {
             credentials: 'include',
             headers: headers
           });
-          if (res.status === 401 || res.status === 403) {
+          if (res.status === 401 || (res.status === 403 && ${JSON.stringify(fullUrl)}.indexOf('/users/me') !== -1)) {
             done(JSON.stringify({ __authError: true, status: res.status }));
             return;
           }
@@ -535,8 +640,10 @@ async function runSync(source = "manual") {
   let me = null;
   let authMode = "none";
 
-  // 1) Intentar primero con Request ligero (0 WebView, imprescindible para que el Widget no supere 30 MB RAM)
-  if (getSavedCookies()) {
+  // 1) Intentar primero con Request ligero solo si tenemos BbRouter en Keychain
+  // (en iOS, BbRouter es HttpOnly y vive en WKWebView, así que evitamos una petición inútil)
+  const savedCookies = getSavedCookies();
+  if (savedCookies && savedCookies.includes("BbRouter=")) {
     try {
       const reqApi = createApiClient(null);
       const candidateMe = await reqApi.get("/learn/api/v1/users/me");
@@ -825,6 +932,7 @@ async function runSync(source = "manual") {
   state.history = [...newNotifications, ...cleanedHistory].slice(0, 100);
   const now = Date.now();
   state.lastPoll = now;
+  state.lastExpiredNotif = 0;
   state.diag = state.diag || {};
   state.diag.lastSource = source;
   state.diag.lastAuthMode = authMode;
@@ -1171,6 +1279,11 @@ async function main() {
     Script.setWidget(buildWidget(loadState(), getUserInfo(), expired));
   } else {
     // Ejecutado en segundo plano desde Atajos de iOS (Shortcuts)
+    // Si aún no ha iniciado sesión nunca, salir en silencio sin lanzar "Sesión caducada"
+    if (!getUserInfo()) {
+      Script.complete();
+      return;
+    }
     try {
       const state = loadState();
       if (!state.lastPoll || Date.now() - state.lastPoll >= SHORTCUT_DEBOUNCE_MS) {
