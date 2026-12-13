@@ -13,6 +13,7 @@
   - En **Android**: únicamente conserva las cookies de sesión de Blackboard cifradas localmente en el dispositivo (`EncryptedSharedPreferences` con AES-256).
   - En **iOS (Scriptable)**: utiliza el almacén de cookies nativo de WebKit del propio iPhone y el llavero seguro de iOS (`Keychain`).
 - **Historial de notificaciones y asignaturas**: Se guarda únicamente en el almacenamiento privado local del dispositivo (base de datos SQLite `Room` en Android, `FileManager` local en Scriptable para iOS, o `localStorage` local en la PWA).
+- **Comprobación anónima de actualizaciones**: Al abrir la app Android (máximo una vez cada 24 horas, o al pulsar *Buscar* en el diálogo de información), se realiza una consulta `GET` pública y anónima a la API de GitHub Releases (`https://api.github.com/repos/pablomartinez16/NotifAula/releases/latest`) únicamente para saber si hay una versión más reciente disponible. No se envía ningún dato del usuario ni cookie en dicha petición.
 - **Sin analíticas ni rastreadores**: No incluye SDKs de analítica, publicidad ni telemetría de ningún tipo.
 
 ## 3. Eliminación de datos

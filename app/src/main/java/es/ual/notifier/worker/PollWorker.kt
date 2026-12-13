@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import es.ual.notifier.data.remote.BbClient
 import es.ual.notifier.data.remote.SessionExpiredException
 import es.ual.notifier.data.remote.SessionStore
 import es.ual.notifier.data.repository.SyncRepository
@@ -62,9 +63,22 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     .apply()
                 true
             } catch (e: SessionExpiredException) {
-                prefs.edit().putString(Constants.PREF_LAST_ERROR, "Sesión caducada").apply()
-                notifier.showSessionExpired()
-                true
+                // Verificar explícitamente /learn/api/v1/users/me antes de declarar la sesión caducada,
+                // evitando falsos positivos por cortes puntuales o portales cautivos de Wi-Fi.
+                val stillValid = try {
+                    BbClient.get(appCtx).verifySession()
+                } catch (_: Exception) {
+                    // Error de red al verificar: no marcar como sesión caducada
+                    true
+                }
+                if (stillValid) {
+                    Log.w(TAG, "Falso positivo de sesión caducada evitado; la sesión sigue activa")
+                    false
+                } else {
+                    prefs.edit().putString(Constants.PREF_LAST_ERROR, "Sesión caducada").apply()
+                    notifier.showSessionExpired()
+                    true
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Error en la sincronización", e)
                 prefs.edit().putString(Constants.PREF_LAST_ERROR, e.message ?: "Error de red").apply()

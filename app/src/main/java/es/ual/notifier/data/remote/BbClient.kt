@@ -88,6 +88,18 @@ class BbClient private constructor(context: Context) {
     /** Comprueba la sesión y devuelve el usuario actual (`/learn/api/v1/users/me`). */
     fun currentUser(): JsonObject = getObject("learn/api/v1/users/me")
 
+    /**
+     * Verifica explícitamente contra `/learn/api/v1/users/me` si la sesión sigue activa.
+     * Devuelve `true` si la sesión es válida, `false` si Blackboard confirma que ha caducado,
+     * y propaga `IOException` si el problema es solo de red (sin conexión, timeout, etc.).
+     */
+    fun verifySession(): Boolean = try {
+        val me = currentUser()
+        !me.str("id").isNullOrBlank()
+    } catch (_: SessionExpiredException) {
+        false
+    }
+
     companion object {
         @Volatile private var instance: BbClient? = null
         fun get(context: Context): BbClient =

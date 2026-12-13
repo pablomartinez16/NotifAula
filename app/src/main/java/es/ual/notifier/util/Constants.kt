@@ -31,6 +31,18 @@ object Constants {
     const val PREF_LAST_POLL = "last_poll"
     const val PREF_LAST_ERROR = "last_error"
     const val PREF_RUN_COUNTER = "run_counter"
+    const val PREF_LAST_UPDATE_CHECK = "last_update_check"
+    const val PREF_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
+    const val PREF_CACHED_UPDATE_TAG = "cached_update_tag"
+    const val PREF_CACHED_UPDATE_URL = "cached_update_url"
+    const val PREF_CACHED_UPDATE_NOTES = "cached_update_notes"
+
+    // Comprobación anónima de actualizaciones en GitHub Releases
+    const val GITHUB_LATEST_RELEASE_API =
+        "https://api.github.com/repos/pablomartinez16/NotifAula/releases/latest"
+    const val GITHUB_RELEASES_PAGE =
+        "https://github.com/pablomartinez16/NotifAula/releases/latest"
+    const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000 // 24 horas
 
     // Cada cuántas ejecuciones se recorre el árbol de contenidos completo
     // (en el resto solo se baja a carpetas cuya fecha de modificación cambió).

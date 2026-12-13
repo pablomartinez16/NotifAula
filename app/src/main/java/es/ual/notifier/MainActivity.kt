@@ -17,6 +17,7 @@ import es.ual.notifier.notification.NotificationHelper
 import es.ual.notifier.ui.screens.HomeScreen
 import es.ual.notifier.ui.screens.LoginScreen
 import es.ual.notifier.ui.theme.UALNotifierTheme
+import es.ual.notifier.util.Constants
 
 class MainActivity : ComponentActivity() {
 
@@ -55,7 +56,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_FORCE_LOGIN, false) == true) forceLogin = true
+        if (intent?.getBooleanExtra(EXTRA_FORCE_LOGIN, false) == true) {
+            val lastError = getSharedPreferences(Constants.PREFS_NAME, MODE_PRIVATE)
+                .getString(Constants.PREF_LAST_ERROR, null)
+            // Solo pedir login si el último estado sigue siendo "Sesión caducada";
+            // si una sincronización posterior ya funcionó, descartar el aviso antiguo.
+            if (lastError == "Sesión caducada") {
+                forceLogin = true
+            } else {
+                forceLogin = false
+                NotificationHelper(this).cancelSessionExpired()
+            }
+        }
     }
 
     companion object {

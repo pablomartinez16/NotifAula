@@ -83,6 +83,8 @@ import androidx.work.WorkManager
 import es.ual.notifier.UALNotifierApp
 import es.ual.notifier.data.local.NotificationEntity
 import es.ual.notifier.data.remote.SessionStore
+import es.ual.notifier.data.remote.UpdateChecker
+import es.ual.notifier.data.remote.UpdateInfo
 import es.ual.notifier.data.repository.SyncRepository
 import es.ual.notifier.notification.OpenLinkActivity
 import es.ual.notifier.util.Constants
@@ -170,6 +172,11 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
 
     var confirmLogout by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+
+    LaunchedEffect(Unit) {
+        updateInfo = UpdateChecker.checkForUpdate(context)
+    }
 
     Scaffold(
         topBar = {
@@ -218,6 +225,18 @@ fun HomeScreen(onLoggedOut: () -> Unit) {
             item {
                 if (syncing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 StatusCard(lastPoll, lastError, unread, now)
+            }
+            updateInfo?.let { info ->
+                item {
+                    UpdateCard(
+                        info = info,
+                        onUpdate = { OpenLinkActivity.openInBrowser(context, info.downloadUrl) },
+                        onDismiss = {
+                            UpdateChecker.dismissVersion(context, info.versionTag)
+                            updateInfo = null
+                        }
+                    )
+                }
             }
             if (!notifGranted) item {
                 WarningCard(
@@ -312,6 +331,43 @@ private fun StatusCard(lastPoll: Long, lastError: String?, unread: Int, now: Lon
                 color = if (!lastError.isNullOrBlank()) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onPrimaryContainer
             )
+        }
+    }
+}
+
+@Composable
+private fun UpdateCard(info: UpdateInfo, onUpdate: () -> Unit, onDismiss: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Nueva versión disponible (${info.versionTag})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            if (info.notes.isNotBlank()) {
+                Text(
+                    info.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Más tarde")
+                }
+                TextButton(onClick = onUpdate) {
+                    Text("Actualizar", fontWeight = FontWeight.ExtraBold)
+                }
+            }
         }
     }
 }
