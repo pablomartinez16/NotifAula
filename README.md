@@ -3,7 +3,7 @@
 ### **¿Estás harto de que la app oficial no funcione como debería?**
 **Simplemente recibe una notificación y entra a través de la web. Más sencillo, sin rodeos ni fallos.**
 
-> **🤖 [Descargar APK (Android)](../../releases/latest)** · **🍎 [Script iOS (`NotifAula.js`)](ios/NotifAula.js)** · **📲 [Web App PWA (iOS)](https://pablomartinez16.github.io/NotifAula/pwa.html)** · **🌐 [Página web](https://pablomartinez16.github.io/NotifAula/)**
+> **🤖 [Descargar APK (Android)](../../releases/latest)** · **🍎 [Script iOS (`NotifAula.js`)](ios/NotifAula.js)** · **📲 [Web App PWA (iOS)](https://notifaula.pablomartinez16.es/pwa.html)** · **🌐 [Página web](https://notifaula.pablomartinez16.es/)**
 >
 > **Aviso legal:** Aplicación independiente y de código abierto **no oficial**. No está afiliada, respaldada ni patrocinada por la Universidad de Almería (UAL) ni por Anthology / Blackboard. Consulta la [Política de Privacidad](PRIVACY.md) y la [Licencia MIT](LICENSE).
 
@@ -31,7 +31,7 @@ En iOS dispones de dos opciones **100 % gratuitas, sin cuenta de desarrollador d
 
 ### Opción A: Motor en segundo plano con Scriptable + Atajos de iOS (Recomendada)
 1. Instala gratis [**Scriptable**](https://apps.apple.com/es/app/scriptable/id1405459188) desde la App Store y activa sus permisos en *Ajustes → Notificaciones → Scriptable*.
-2. Descarga [`ios/NotifAula.js`](ios/NotifAula.js) (o desde la [web de NotifAula](https://pablomartinez16.github.io/NotifAula/#ios)) e impórtalo en Scriptable (*Compartir → Scriptable → Add to My Scripts*).
+2. Descarga [`ios/NotifAula.js`](ios/NotifAula.js) (o desde la [web de NotifAula](https://notifaula.pablomartinez16.es/)) e impórtalo en Scriptable (*Compartir → Scriptable → Add to My Scripts*).
 3. En **Scriptable**, si ves el editor de código abierto, pulsa **Listo / Done** arriba (**no** pulses el botón ▶️ abajo a la derecha) y toca **NotifAula** en tu lista. Pulsa **«🔑 Iniciar sesión en aulavirtual.ual.es»**, autentícate en la web oficial de la UAL y pulsa **Cerrar / Done** arriba a la izquierda cuando carguen tus asignaturas (`✅ ¡Listo!`).
 4. Configura la automatización en **Atajos** (*Shortcuts*) para que compruebe cada ~5 minutos en segundo plano:
    1. Abre **Atajos → Automatización → `+` → App**.
@@ -40,7 +40,7 @@ En iOS dispones de dos opciones **100 % gratuitas, sin cuenta de desarrollador d
    4. `NotifAula.js` incluye un filtro interno (~4-5 min) para no repetir comprobaciones ni gastar batería aunque abras y cierres apps seguidas. Al tocar cualquier notificación se abrirá el enlace directo en **Safari**.
 
 ### Opción B (Alternativa): Web App instalable (PWA) para iOS
-1. Abre [**`https://pablomartinez16.github.io/NotifAula/pwa.html`**](https://pablomartinez16.github.io/NotifAula/pwa.html) desde **Safari** en tu iPhone.
+1. Abre [**`https://notifaula.pablomartinez16.es/pwa.html`**](https://notifaula.pablomartinez16.es/pwa.html) desde **Safari** en tu iPhone.
 2. Pulsa el botón **Compartir (⬆️)** → **«Añadir a pantalla de inicio»** para instalar **NotifAula** como una Web App (PWA) a pantalla completa con la misma interfaz que en Android.
 3. Desde la PWA puedes:
    - Activar las **notificaciones nativas de la PWA** en iOS 16.4+ (`ServiceWorker`).
