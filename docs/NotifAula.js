@@ -16,6 +16,7 @@
  * ============================================================================
  */
 
+const SCRIPT_VERSION = "1.1.0-beta.1";
 const HOST = "aulavirtual.ual.es";
 const BASE_URL = `https://${HOST}`;
 const ULTRA_URL = `${BASE_URL}/ultra/`;
@@ -527,10 +528,12 @@ function diff(state, scope, items, keyFn, fpFn, buildNotificationFn) {
   return out;
 }
 
-async function runSync() {
+async function runSync(source = "manual") {
   const state = loadState();
+  state.diag = state.diag || {};
   let api = null;
   let me = null;
+  let authMode = "none";
 
   // 1) Intentar primero con Request ligero (0 WebView, imprescindible para que el Widget no supere 30 MB RAM)
   if (getSavedCookies()) {
@@ -540,6 +543,7 @@ async function runSync() {
       if (candidateMe && candidateMe.id) {
         api = reqApi;
         me = candidateMe;
+        authMode = "request";
       }
     } catch (e) {
       api = null;
@@ -551,16 +555,23 @@ async function runSync() {
   // fuera del Widget usamos WebView como respaldo y guardamos las cookies para futuras ejecuciones del Widget.
   if (!api || !me) {
     if (config.runsInWidget) {
+      state.diag.lastError = "WIDGET_NO_REQUEST_SESSION";
+      state.diag.lastErrorAt = Date.now();
+      saveState(state);
       throw new Error("SESSION_EXPIRED");
     }
     const wv = new WebView();
     await wv.loadURL(`${BASE_URL}/learn/api/v1/utilities/timeUntilBbSessionInactive?forceLogout=false`);
     me = await evaluateApiInWebView(wv, "/learn/api/v1/users/me");
     if (!me || !me.id) {
+      state.diag.lastError = "WEBVIEW_SESSION_EXPIRED";
+      state.diag.lastErrorAt = Date.now();
+      saveState(state);
       throw new Error("SESSION_EXPIRED");
     }
     await captureCookiesFromWebView(wv);
     api = createApiClient(wv);
+    authMode = "webview";
   }
 
   const userInfo = await resolveUserInfo(api, me);
@@ -812,7 +823,17 @@ async function runSync() {
   });
 
   state.history = [...newNotifications, ...cleanedHistory].slice(0, 100);
-  state.lastPoll = Date.now();
+  const now = Date.now();
+  state.lastPoll = now;
+  state.diag = state.diag || {};
+  state.diag.lastSource = source;
+  state.diag.lastAuthMode = authMode;
+  state.diag.lastCoursesCount = courses.length;
+  state.diag.lastNewCount = newNotifications.length;
+  state.diag.lastError = null;
+  if (source === "manual") state.diag.lastManualPoll = now;
+  if (source === "shortcut") state.diag.lastShortcutPoll = now;
+  if (source === "widget") state.diag.lastWidgetPoll = now;
   saveState(state);
 
   return { coursesChecked: courses.length, newCount: newNotifications.length };
@@ -884,6 +905,38 @@ function contentUrl(cid, contentId, handler) {
 
 // ───────────────────────── Interfaz principal en Scriptable ─────────────────────────
 
+function buildDiagnosticReport(state) {
+  const cookies = getSavedCookies();
+  const user = getUserInfo();
+  const d = (state && state.diag) || {};
+  const fmt = ts => ts ? new Date(ts).toLocaleString("es-ES") : "nunca";
+  return [
+    `NotifAula iOS v${SCRIPT_VERSION} (Diagnóstico anónimo)`,
+    `• Sesión guardada: ${user ? "sí" : "no"}`,
+    `• Cookies Keychain: ${cookies ? "sí" : "no"} | XSRF: ${extractXsrfFromCookies(cookies) ? "sí" : "no"}`,
+    `• Último motor HTTP: ${d.lastAuthMode || "ninguno"} (origen: ${d.lastSource || "-"})`,
+    `• Asignaturas detectadas: ${d.lastCoursesCount ?? "-"}`,
+    `• Última manual: ${fmt(d.lastManualPoll)}`,
+    `• Última Atajos: ${fmt(d.lastShortcutPoll)}`,
+    `• Última Widget: ${fmt(d.lastWidgetPoll)}`,
+    `• Historial: ${(state.history || []).length} (${(state.history || []).filter(x => !x.isRead).length} sin leer)`,
+    `• Último error: ${d.lastError ? `${d.lastError} (${fmt(d.lastErrorAt)})` : "ninguno"}`
+  ].join("\n");
+}
+
+async function sendTestNotification() {
+  const n = new Notification();
+  n.identifier = "notifaula_test_" + Date.now();
+  n.title = "🔔 Prueba de NotifAula (iOS)";
+  n.subtitle = "Notificaciones funcionando";
+  n.body = "Si ves este aviso, los permisos de iOS están bien configurados. Toca para abrir aulavirtual.ual.es en Safari.";
+  n.openURL = ULTRA_URL;
+  n.sound = "default";
+  n.threadIdentifier = "notifaula";
+  n.setTriggerDate(new Date(Date.now() + 3000));
+  await n.schedule();
+}
+
 async function showAppMenu() {
   const state = loadState();
   let user = getUserInfo();
@@ -904,24 +957,21 @@ async function showAppMenu() {
   }
 
   const alert = new Alert();
-  alert.title = "🔔 NotifAula para iOS";
+  alert.title = `🔔 NotifAula iOS (v${SCRIPT_VERSION})`;
   if (user) {
     const unreadList = (state.history || []).filter(x => !x.isRead);
     alert.message = `👤 ${user.displayName}\nÚltima comprobación: ${timeAgo(state.lastPoll)}\nAvisos sin leer: ${unreadList.length} (Total: ${(state.history || []).length})`;
-    alert.addAction("🔄 Comprobar novedades ahora");
-    alert.addAction("📜 Ver últimos avisos");
-    if ((state.history || []).length > 0) {
-      alert.addAction("🧹 Limpiar avisos del widget / historial");
-    }
-    alert.addAction("🔑 Volver a iniciar sesión");
-    alert.addDestructiveAction("🗑️ Cerrar sesión y borrar datos");
-    alert.addCancelAction("Cerrar");
 
-    const hasClearBtn = (state.history || []).length > 0;
-    const choice = await alert.presentSheet();
-    if (choice === 0) {
+    const actions = [];
+    const add = (label, fn, destructive = false) => {
+      if (destructive) alert.addDestructiveAction(label);
+      else alert.addAction(label);
+      actions.push(fn);
+    };
+
+    add("🔄 Comprobar novedades ahora", async () => {
       try {
-        const res = await runSync();
+        const res = await runSync("manual");
         const done = new Alert();
         done.title = "Comprobación completada";
         done.message = `Asignaturas revisadas: ${res.coursesChecked}\nNuevos avisos: ${res.newCount}`;
@@ -932,21 +982,56 @@ async function showAppMenu() {
           await interactiveLogin();
         }
       }
-    } else if (choice === 1) {
+    });
+
+    add("📜 Ver últimos avisos", async () => {
       await showHistoryMenu(state);
-    } else if (hasClearBtn && choice === 2) {
-      state.history = [];
-      saveState(state);
-      Notification.removeAllDelivered();
-      const ok = new Alert();
-      ok.title = "Historial y widget limpiados";
-      ok.message = "Se han quitado todos los avisos pendientes del widget y del historial.";
-      ok.addAction("OK");
-      await ok.present();
-    } else if ((hasClearBtn && choice === 3) || (!hasClearBtn && choice === 2)) {
+    });
+
+    add("🔔 Probar notificación (en 3 s)", async () => {
+      await sendTestNotification();
+      const info = new Alert();
+      info.title = "Notificación programada";
+      info.message = "Sal ahora a la pantalla de inicio de tu iPhone (desliza hacia arriba): en 3 segundos debería llegar el aviso con sonido.";
+      info.addAction("Entendido");
+      await info.present();
+    });
+
+    add("🩺 Copiar diagnóstico (anónimo)", async () => {
+      const report = buildDiagnosticReport(loadState());
+      Pasteboard.copy(report);
+      const diagAlert = new Alert();
+      diagAlert.title = "Diagnóstico copiado";
+      diagAlert.message = `${report}\n\n(Ya está copiado en tu portapapeles para pegarlo por WhatsApp. No contiene ningún dato personal.)`;
+      diagAlert.addAction("OK");
+      await diagAlert.present();
+    });
+
+    if ((state.history || []).length > 0) {
+      add("🧹 Limpiar avisos del historial", async () => {
+        state.history = [];
+        saveState(state);
+        Notification.removeAllDelivered();
+        const ok = new Alert();
+        ok.title = "Historial limpiado";
+        ok.message = "Se han quitado todos los avisos pendientes.";
+        ok.addAction("OK");
+        await ok.present();
+      });
+    }
+
+    add("🔑 Volver a iniciar sesión", async () => {
       await interactiveLogin();
-    } else if ((hasClearBtn && choice === 4) || (!hasClearBtn && choice === 3)) {
+    });
+
+    add("🗑️ Cerrar sesión y borrar datos", async () => {
       clearAllData();
+    }, true);
+
+    alert.addCancelAction("Cerrar");
+    const choice = await alert.presentSheet();
+    if (choice >= 0 && choice < actions.length) {
+      await actions[choice]();
     }
   } else {
     alert.message = "Inicia sesión en la web oficial del Aula Virtual (aulavirtual.ual.es) para activar los avisos en tu iPhone.";
@@ -956,7 +1041,7 @@ async function showAppMenu() {
     if (choice === 0) {
       const logged = await interactiveLogin();
       if (logged) {
-        await runSync();
+        await runSync("manual");
         const ok = new Alert();
         ok.title = "✅ ¡Listo!";
         ok.message = "Se ha registrado el estado actual de tus asignaturas. Configura una automatización en la app Atajos de iOS para comprobar en segundo plano.";
@@ -1061,7 +1146,7 @@ async function main() {
       Safari.open(latest.url);
     } else {
       try {
-        await runSync();
+        await runSync("manual");
       } catch (e) {
         // Si caducó la sesión, el menú lo gestionará
       }
@@ -1075,7 +1160,7 @@ async function main() {
     try {
       const state = loadState();
       if (!state.lastPoll || Date.now() - state.lastPoll >= 15000) {
-        await runSync();
+        await runSync("widget");
       }
     } catch (e) {
       if (String(e.message).includes("SESSION_EXPIRED")) {
@@ -1089,7 +1174,7 @@ async function main() {
     try {
       const state = loadState();
       if (!state.lastPoll || Date.now() - state.lastPoll >= SHORTCUT_DEBOUNCE_MS) {
-        await runSync();
+        await runSync("shortcut");
       }
     } catch (e) {
       if (String(e.message).includes("SESSION_EXPIRED")) {
