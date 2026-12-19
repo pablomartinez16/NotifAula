@@ -4,7 +4,7 @@
 
 /**
  * ============================================================================
- * 🔔 NotifAula para iOS (Scriptable) — v1.1.0-beta.3
+ * 🔔 NotifAula para iOS (Scriptable) — v1.1.0-beta.4
  * ============================================================================
  * Recibe notificaciones del Aula Virtual de la UAL (aulavirtual.ual.es) en tu
  * iPhone y ábrelas directamente en Safari con un toque.
@@ -16,7 +16,7 @@
  * ============================================================================
  */
 
-const SCRIPT_VERSION = "1.1.0-beta.3";
+const SCRIPT_VERSION = "1.1.0-beta.4";
 const HOST = "aulavirtual.ual.es";
 const BASE_URL = `https://${HOST}`;
 const ULTRA_URL = `${BASE_URL}/ultra/`;
@@ -332,7 +332,7 @@ async function apiGetWithRequest(pathAndQuery) {
 
   const req = new Request(fullUrl);
   req.method = "GET";
-  req.timeoutInterval = 15;
+  req.timeoutInterval = 10;
   const headers = {
     "Accept": "application/json, text/plain, */*",
     "Cookie": cookieStr
@@ -638,50 +638,40 @@ function diff(state, scope, items, keyFn, fpFn, buildNotificationFn) {
 async function runSync(source = "manual") {
   const state = loadState();
   state.diag = state.diag || {};
-  let api = null;
-  let me = null;
-  let authMode = "none";
 
-  // 1) Intentar primero con Request ligero solo si tenemos BbRouter en Keychain
-  // (en iOS, BbRouter es HttpOnly y vive en WKWebView, así que evitamos una petición inútil)
+  // Motor 100 % Request ligero (~1 MB RAM, 0 WebView) para que Atajos y Widgets nunca fallen por memoria o tiempo
   const savedCookies = getSavedCookies();
-  if (savedCookies && savedCookies.includes("BbRouter=")) {
-    try {
-      const reqApi = createApiClient(null);
-      const candidateMe = await reqApi.get("/learn/api/v1/users/me");
-      if (candidateMe && candidateMe.id) {
-        api = reqApi;
-        me = candidateMe;
-        authMode = "request";
-      }
-    } catch (e) {
-      api = null;
-      me = null;
-    }
+  if (!savedCookies || !savedCookies.includes("BbRouter=")) {
+    state.diag.lastError = "NO_SAVED_SESSION";
+    state.diag.lastErrorAt = Date.now();
+    saveState(state);
+    throw new Error("SESSION_EXPIRED");
   }
 
-  // 2) Si Request no tiene cookies válidas: en Widget nunca abrimos WebView (causa OOM en iOS WidgetKit);
-  // fuera del Widget usamos WebView como respaldo y guardamos las cookies para futuras ejecuciones del Widget.
-  if (!api || !me) {
-    if (config.runsInWidget) {
-      state.diag.lastError = "WIDGET_NO_REQUEST_SESSION";
+  const api = createApiClient(null);
+  let me = null;
+  try {
+    me = await api.get("/learn/api/v1/users/me");
+  } catch (e) {
+    if (String(e && e.message).includes("SESSION_EXPIRED")) {
+      state.diag.lastError = "SESSION_EXPIRED";
       state.diag.lastErrorAt = Date.now();
       saveState(state);
       throw new Error("SESSION_EXPIRED");
     }
-    const wv = new WebView();
-    await wv.loadURL(`${BASE_URL}/learn/api/v1/utilities/timeUntilBbSessionInactive?forceLogout=false`);
-    me = await evaluateApiInWebView(wv, "/learn/api/v1/users/me");
-    if (!me || !me.id) {
-      state.diag.lastError = "WEBVIEW_SESSION_EXPIRED";
-      state.diag.lastErrorAt = Date.now();
-      saveState(state);
-      throw new Error("SESSION_EXPIRED");
-    }
-    await captureCookiesFromWebView(wv);
-    api = createApiClient(wv);
-    authMode = "webview";
+    state.diag.lastError = "NETWORK_ERROR";
+    state.diag.lastErrorAt = Date.now();
+    saveState(state);
+    throw e;
   }
+
+  if (!me || !me.id) {
+    state.diag.lastError = "SESSION_EXPIRED";
+    state.diag.lastErrorAt = Date.now();
+    saveState(state);
+    throw new Error("SESSION_EXPIRED");
+  }
+  const authMode = "request";
 
   const userInfo = await resolveUserInfo(api, me);
   const userId = userInfo.userId;
@@ -818,9 +808,10 @@ async function runSync(source = "manual") {
       }
     ));
 
-    // 4) Contenidos (recorrido de árbol de carpetas; en Widget solo raíz ya obtenida para máxima ligereza)
+    // 4) Contenidos (en Widget solo raíz; en Atajos máximo 1 nivel para terminar en <3s sin timeout de iOS)
     const isBaselineContent = !state.seen[`init:content:${cid}`];
     const collectedNodes = [];
+    const maxDepth = config.runsInWidget ? 0 : (source === "shortcut" ? 1 : 2);
     await walkCourseContent(
       api,
       cid,
@@ -831,7 +822,7 @@ async function runSync(source = "manual") {
       state,
       collectedNodes,
       rootContentResp,
-      config.runsInWidget ? 0 : 2
+      maxDepth
     );
 
     const contentNews = diff(
@@ -1246,56 +1237,65 @@ function buildWidget(state, user, sessionExpired) {
 }
 
 async function main() {
-  const qp = (args && args.queryParameters) || {};
-  if (qp.fromWidget === "1") {
-    const state = loadState();
-    const latest = (state.history || []).find(x => !x.isRead);
-    if (latest && latest.url) {
-      latest.isRead = true;
-      saveState(state);
-      Safari.open(latest.url);
-    } else {
-      try {
-        await runSync("manual");
-      } catch (e) {
-        // Si caducó la sesión, el menú lo gestionará
+  try {
+    const qp = (args && args.queryParameters) || {};
+    if (qp.fromWidget === "1") {
+      const state = loadState();
+      const latest = (state.history || []).find(x => !x.isRead);
+      if (latest && latest.url) {
+        latest.isRead = true;
+        saveState(state);
+        Safari.open(latest.url);
+      } else {
+        try {
+          await runSync("manual");
+        } catch (e) {
+          // Si caducó la sesión, el menú lo gestionará
+        }
+        await showAppMenu();
       }
+    } else if (config.runsInApp) {
       await showAppMenu();
+    } else if (config.runsInWidget) {
+      let expired = false;
+      try {
+        const state = loadState();
+        if (!state.lastPoll || Date.now() - state.lastPoll >= 15000) {
+          await runSync("widget");
+        }
+      } catch (e) {
+        if (String(e && e.message).includes("SESSION_EXPIRED")) {
+          expired = true;
+          await sendSessionExpiredNotification();
+        }
+      }
+      Script.setWidget(buildWidget(loadState(), getUserInfo(), expired));
+    } else {
+      // Ejecutado en segundo plano desde Atajos de iOS (Shortcuts)
+      if (!getUserInfo()) {
+        Script.complete();
+        return;
+      }
+      try {
+        const state = loadState();
+        if (!state.lastPoll || Date.now() - state.lastPoll >= SHORTCUT_DEBOUNCE_MS) {
+          await runSync("shortcut");
+        }
+      } catch (e) {
+        if (String(e && e.message).includes("SESSION_EXPIRED")) {
+          await sendSessionExpiredNotification();
+        }
+      }
     }
-  } else if (config.runsInApp) {
-    await showAppMenu();
-  } else if (config.runsInWidget) {
-    // Ejecutado automáticamente por un Widget de Scriptable: sincronizar siempre que iOS refresque el widget
-    let expired = false;
+  } catch (fatalErr) {
+    // Nunca propagar una excepción no controlada a Atajos de iOS (evita banners de error del sistema)
     try {
-      const state = loadState();
-      if (!state.lastPoll || Date.now() - state.lastPoll >= 15000) {
-        await runSync("widget");
-      }
-    } catch (e) {
-      if (String(e.message).includes("SESSION_EXPIRED")) {
-        expired = true;
-        await sendSessionExpiredNotification();
-      }
-    }
-    Script.setWidget(buildWidget(loadState(), getUserInfo(), expired));
-  } else {
-    // Ejecutado en segundo plano desde Atajos de iOS (Shortcuts)
-    // Si aún no ha iniciado sesión nunca, salir en silencio sin lanzar "Sesión caducada"
-    if (!getUserInfo()) {
-      Script.complete();
-      return;
-    }
-    try {
-      const state = loadState();
-      if (!state.lastPoll || Date.now() - state.lastPoll >= SHORTCUT_DEBOUNCE_MS) {
-        await runSync("shortcut");
-      }
-    } catch (e) {
-      if (String(e.message).includes("SESSION_EXPIRED")) {
-        await sendSessionExpiredNotification();
-      }
-    }
+      const s = loadState();
+      s.diag = s.diag || {};
+      s.diag.lastError = String(fatalErr && fatalErr.message || fatalErr).slice(0, 80);
+      s.diag.lastErrorAt = Date.now();
+      saveState(s);
+    } catch (_) {}
   }
   Script.complete();
 }
