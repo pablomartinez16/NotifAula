@@ -65,7 +65,7 @@ jobs:
           path: NotifAula.apk
 
       - name: Publish to GitHub Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || env.RELEASE_VERSION }}
           target_commitish: ${{ github.sha }}
