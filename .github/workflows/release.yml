@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 env:
-  RELEASE_VERSION: v1.1.1
+  RELEASE_VERSION: v1.2.0
 
 permissions:
   contents: write

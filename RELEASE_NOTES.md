@@ -1,7 +1,11 @@
-### 🎉 Novedades de NotifAula v1.1.1
+### 🔒 Novedades de NotifAula v1.2.0
 
-- **Re-sincronización automática al recuperar Wi-Fi o datos**: Especialmente útil en tablets y móviles tras estar en reposo; en cuanto el dispositivo recupera conexión, comprueba el Aula Virtual automáticamente para mantener viva la sesión antes de que Blackboard la caduque por inactividad.
-- **Registro de diagnóstico anónimo en `ⓘ`**: Ahora puedes ver, copiar o **reportar en GitHub con 1 toque** (sin ningún dato personal) la hora del último éxito, el último fallo con el tiempo transcurrido desde la última comprobación, el estado de la batería y el permiso de alarmas exactas.
+- **Endurecimiento de seguridad en conexiones y enlaces**:
+  - Validación estricta del dominio oficial `https://aulavirtual.ual.es` tanto en el almacenamiento de cookies como en las peticiones a la API y la pantalla de inicio de sesión.
+  - Verificación de enlaces seguros (`HTTPS`) antes de abrir el navegador o descargar actualizaciones oficiales desde este repositorio de GitHub.
+  - Refuerzo del visor de inicio de sesión (bloqueo de acceso a archivos locales y activación de Safe Browsing) y bloqueo explícito de tráfico sin cifrar (`usesCleartextTraffic="false"`).
+- **Actualización de librerías clave**: `androidx.security:security-crypto` pasa a su versión estable (`1.1.0`), junto con actualizaciones de `WorkManager` y `Gson`.
+- **Incluye todas las mejoras de v1.1.1**: re-sincronización automática al recuperar Wi-Fi/datos y registro de diagnóstico anónimo con botón de reporte rápido en `ⓘ`.
 
 ---
 

@@ -6,8 +6,9 @@ Actualmente se mantienen con actualizaciones de seguridad las siguientes version
 
 | Versión | Con soporte |
 | ------- | ----------- |
-| 1.1.x   | ✅ Sí       |
-| 1.0.x   | ❌ No (actualizar a 1.1.x) |
+| 1.2.x   | ✅ Sí       |
+| 1.1.x   | ❌ No (actualizar a 1.2.x) |
+| 1.0.x   | ❌ No (actualizar a 1.2.x) |
 
 ## Arquitectura de seguridad de la aplicación
 
