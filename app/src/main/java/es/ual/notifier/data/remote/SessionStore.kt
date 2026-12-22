@@ -26,6 +26,7 @@ class SessionStore private constructor(context: Context) : CookieJar {
 
     private val gson = Gson()
 
+    @Suppress("DEPRECATION")
     private val prefs: SharedPreferences = run {
         val masterKey = MasterKey.Builder(context)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -55,7 +56,7 @@ class SessionStore private constructor(context: Context) : CookieJar {
     // ───────────────────────── CookieJar ─────────────────────────
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        if (!url.host.endsWith(Constants.HOST)) return
+        if (!url.host.equals(Constants.HOST, ignoreCase = true)) return
         var changed = false
         for (c in cookies) {
             if (c.expiresAt < System.currentTimeMillis()) {
@@ -74,7 +75,7 @@ class SessionStore private constructor(context: Context) : CookieJar {
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        if (!url.host.endsWith(Constants.HOST)) return emptyList()
+        if (!url.host.equals(Constants.HOST, ignoreCase = true)) return emptyList()
         val now = System.currentTimeMillis()
         return cookies.values
             .filter { it.expiresAt == 0L || it.expiresAt > now }

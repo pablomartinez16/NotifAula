@@ -44,6 +44,7 @@ object UpdateChecker {
                 val cachedNotes = prefs.getString(Constants.PREF_CACHED_UPDATE_NOTES, "").orEmpty()
                 if (!cachedTag.isNullOrBlank() &&
                     !cachedUrl.isNullOrBlank() &&
+                    isTrustedReleaseUrl(cachedUrl) &&
                     cachedTag != dismissedTag &&
                     isNewerVersion(cachedTag, BuildConfig.VERSION_NAME)
                 ) {
@@ -85,7 +86,10 @@ object UpdateChecker {
                         }
                     }
 
-                    val downloadUrl = apkUrl ?: htmlUrl
+                    val safeHtmlUrl = htmlUrl.takeIf { isTrustedReleaseUrl(it) }
+                        ?: Constants.GITHUB_RELEASES_PAGE
+                    val safeApkUrl = apkUrl?.takeIf { isTrustedReleaseUrl(it) }
+                    val downloadUrl = safeApkUrl ?: safeHtmlUrl
                     val cleanNotes = cleanReleaseNotes(rawNotes)
 
                     prefs.edit()
@@ -130,6 +134,9 @@ object UpdateChecker {
         }
         return false
     }
+
+    private fun isTrustedReleaseUrl(url: String): Boolean =
+        url.startsWith("https://github.com/pablomartinez16/NotifAula/", ignoreCase = true)
 
     private fun parseVersionParts(raw: String): List<Int> {
         val clean = raw.trim().removePrefix("v").removePrefix("V").substringBefore("-")

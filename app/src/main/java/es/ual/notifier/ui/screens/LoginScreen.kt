@@ -2,6 +2,7 @@ package es.ual.notifier.ui.screens
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -219,6 +220,9 @@ private fun OfficialWebLogin(onBack: () -> Unit, onLoggedIn: () -> Unit) {
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.safeBrowsingEnabled = true
                         cm.setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -231,7 +235,10 @@ private fun OfficialWebLogin(onBack: () -> Unit, onLoggedIn: () -> Unit) {
                                 currentUrl = url
                                 if (finishing) return
                                 val cookies = cm.getCookie(Constants.BASE_URL) ?: return
-                                val onUltra = url.contains("${Constants.HOST}/ultra") &&
+                                val parsed = Uri.parse(url)
+                                val onUltra = parsed.scheme.equals("https", ignoreCase = true) &&
+                                    parsed.host.equals(Constants.HOST, ignoreCase = true) &&
+                                    parsed.path?.startsWith("/ultra") == true &&
                                     !url.contains("logout") &&
                                     !url.contains("login")
                                 if (onUltra && cookies.contains("BbRouter=")) {

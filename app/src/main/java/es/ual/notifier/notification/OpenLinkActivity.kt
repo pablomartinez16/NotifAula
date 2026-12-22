@@ -48,9 +48,11 @@ class OpenLinkActivity : Activity() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
             }
 
-        /** Abre [url] en el navegador predeterminado del sistema. */
+        /** Abre [url] en el navegador predeterminado del sistema (solo HTTPS). */
         fun openInBrowser(context: Context, url: String) {
-            val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            val uri = Uri.parse(url)
+            if (!uri.scheme.equals("https", ignoreCase = true)) return
+            val view = Intent(Intent.ACTION_VIEW, uri)
                 .addCategory(Intent.CATEGORY_BROWSABLE)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {

@@ -5,6 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import es.ual.notifier.util.Constants
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -44,8 +45,20 @@ class BbClient private constructor(context: Context) {
 
     /** GET a una ruta de la API (p. ej. "learn/api/v1/users/me?expand=x"). */
     fun getJson(pathAndQuery: String): JsonElement {
-        val url = if (pathAndQuery.startsWith("http")) pathAndQuery
-        else "${Constants.BASE_URL}/${pathAndQuery.trimStart('/')}"
+        val url = if (pathAndQuery.startsWith("http://", ignoreCase = true) ||
+            pathAndQuery.startsWith("https://", ignoreCase = true)
+        ) {
+            val parsed = pathAndQuery.toHttpUrlOrNull()
+            if (parsed == null ||
+                !parsed.isHttps ||
+                !parsed.host.equals(Constants.HOST, ignoreCase = true)
+            ) {
+                throw IOException("URL no permitida fuera del Aula Virtual")
+            }
+            pathAndQuery
+        } else {
+            "${Constants.BASE_URL}/${pathAndQuery.trimStart('/')}"
+        }
         val req = Request.Builder().url(url).get().build()
         http.newCall(req).execute().use { resp ->
             val finalPath = resp.request.url.encodedPath
