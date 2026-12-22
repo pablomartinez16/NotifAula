@@ -30,12 +30,19 @@ object Constants {
     const val PREFS_NAME = "ual_notifier_prefs"
     const val PREF_LAST_POLL = "last_poll"
     const val PREF_LAST_ERROR = "last_error"
+    const val PREF_LAST_ERROR_AT = "last_error_at"
+    const val PREF_LAST_ERROR_GAP_MINUTES = "last_error_gap_minutes"
+    const val PREF_LAST_ERROR_HISTORY = "last_error_history"
+    const val PREF_LAST_NETWORK_RECOVERY = "last_network_recovery"
     const val PREF_RUN_COUNTER = "run_counter"
     const val PREF_LAST_UPDATE_CHECK = "last_update_check"
     const val PREF_DISMISSED_UPDATE_TAG = "dismissed_update_tag"
     const val PREF_CACHED_UPDATE_TAG = "cached_update_tag"
     const val PREF_CACHED_UPDATE_URL = "cached_update_url"
     const val PREF_CACHED_UPDATE_NOTES = "cached_update_notes"
+
+    // Mínimo de tiempo entre resincronizaciones disparadas al recuperar conexión Wi-Fi/red
+    const val NETWORK_RECOVERY_MIN_GAP_MS = 4L * 60 * 1000
 
     // Comprobación anónima de actualizaciones en GitHub Releases
     const val GITHUB_LATEST_RELEASE_API =

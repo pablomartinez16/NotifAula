@@ -1,5 +1,11 @@
 package es.ual.notifier.ui.screens
 
+import android.app.AlarmManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PowerManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,9 +30,15 @@ import androidx.compose.ui.unit.dp
 import es.ual.notifier.BuildConfig
 import es.ual.notifier.data.remote.UpdateChecker
 import es.ual.notifier.notification.OpenLinkActivity
+import es.ual.notifier.util.Constants
 import kotlinx.coroutines.launch
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private const val PRIVACY_URL = "https://github.com/pablomartinez16/NotifAula/blob/main/PRIVACY.md"
+private const val ISSUES_NEW_URL = "https://github.com/pablomartinez16/NotifAula/issues/new"
 
 @Composable
 fun PrivacyInfoDialog(onDismiss: () -> Unit) {
@@ -34,6 +46,8 @@ fun PrivacyInfoDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
+    var copiedDiag by remember { mutableStateOf(false) }
+    val diagSummary = remember { buildDiagnosticSummary(context) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -107,6 +121,40 @@ fun PrivacyInfoDialog(onDismiss: () -> Unit) {
                         Text("Buscar", fontWeight = FontWeight.Bold)
                     }
                 }
+
+                Text(
+                    "Diagnóstico (anónimo)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    diagSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = {
+                        val cm = context.getSystemService(ClipboardManager::class.java)
+                        cm?.setPrimaryClip(ClipData.newPlainText("NotifAula diagnóstico", diagSummary))
+                        copiedDiag = true
+                    }) {
+                        Text(if (copiedDiag) "Copiado" else "Copiar", fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(onClick = {
+                        val title = URLEncoder.encode("[Diagnóstico v${BuildConfig.VERSION_NAME}] ", "UTF-8")
+                        val body = URLEncoder.encode(
+                            "### Describe brevemente qué ocurrió:\n\n\n### Diagnóstico anónimo:\n```\n$diagSummary\n```",
+                            "UTF-8"
+                        )
+                        OpenLinkActivity.openInBrowser(context, "$ISSUES_NEW_URL?title=$title&body=$body")
+                    }) {
+                        Text("Reportar en GitHub", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         },
         confirmButton = {
@@ -122,4 +170,39 @@ fun PrivacyInfoDialog(onDismiss: () -> Unit) {
             }
         }
     )
+}
+
+private fun buildDiagnosticSummary(context: Context): String {
+    val prefs = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+    val lastPoll = prefs.getLong(Constants.PREF_LAST_POLL, 0L)
+    val lastError = prefs.getString(Constants.PREF_LAST_ERROR_HISTORY, null)
+        ?: prefs.getString(Constants.PREF_LAST_ERROR, null)
+    val lastErrorAt = prefs.getLong(Constants.PREF_LAST_ERROR_AT, 0L)
+    val gapMin = prefs.getLong(Constants.PREF_LAST_ERROR_GAP_MINUTES, -1L)
+    val lastRecovery = prefs.getLong(Constants.PREF_LAST_NETWORK_RECOVERY, 0L)
+
+    val pm = context.getSystemService(PowerManager::class.java)
+    val batteryUnrestricted = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    val am = context.getSystemService(AlarmManager::class.java)
+    val exactAlarmsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        am?.canScheduleExactAlarms() == true
+
+    val sdf = SimpleDateFormat("dd/MM HH:mm", Locale("es", "ES"))
+    fun fmt(ts: Long) = if (ts > 0L) sdf.format(Date(ts)) else "nunca"
+
+    val errorLine = if (!lastError.isNullOrBlank()) {
+        val gapText = if (gapMin >= 0L) " (tras ${gapMin} min sin éxito)" else ""
+        "• Último fallo: $lastError · ${fmt(lastErrorAt)}$gapText"
+    } else {
+        "• Último fallo: ninguno"
+    }
+
+    return buildString {
+        appendLine("• Versión: ${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE})")
+        appendLine("• Último éxito: ${fmt(lastPoll)}")
+        appendLine("• Última recuperación Wi-Fi/red: ${fmt(lastRecovery)}")
+        appendLine(errorLine)
+        appendLine("• Batería sin restricciones: ${if (batteryUnrestricted) "sí" : "no"}")
+        append("• Alarmas exactas: ${if (exactAlarmsAllowed) "sí" : "no"}")
+    }
 }

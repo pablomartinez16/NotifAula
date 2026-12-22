@@ -4,6 +4,8 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -25,6 +27,34 @@ class UALNotifierApp : Application() {
         super.onCreate()
         createChannels()
         if (SessionStore.get(this).isLoggedIn) schedulePolling(this)
+        registerNetworkRecoveryCallback(this)
+    }
+
+    /**
+     * Cuando el dispositivo (especialmente una tablet tras estar en reposo) recupera
+     * conexión Wi-Fi o de datos, lanza una sincronización si han pasado al menos 4 min
+     * desde la última comprobación correcta, reiniciando el límite de 3 h de Blackboard.
+     */
+    private fun registerNetworkRecoveryCallback(context: Context) {
+        val appCtx = context.applicationContext
+        val cm = appCtx.getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (!SessionStore.get(appCtx).isLoggedIn) return
+                    val prefs = appCtx.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+                    val lastPoll = prefs.getLong(Constants.PREF_LAST_POLL, 0L)
+                    val lastRecovery = prefs.getLong(Constants.PREF_LAST_NETWORK_RECOVERY, 0L)
+                    val now = System.currentTimeMillis()
+                    if ((now - lastPoll) >= Constants.NETWORK_RECOVERY_MIN_GAP_MS &&
+                        (now - lastRecovery) >= Constants.NETWORK_RECOVERY_MIN_GAP_MS
+                    ) {
+                        prefs.edit().putLong(Constants.PREF_LAST_NETWORK_RECOVERY, now).apply()
+                        syncNow(appCtx)
+                    }
+                }
+            })
+        }
     }
 
     private fun createChannels() {

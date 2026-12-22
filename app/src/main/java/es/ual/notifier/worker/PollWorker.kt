@@ -73,17 +73,36 @@ class PollWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
                 if (stillValid) {
                     Log.w(TAG, "Falso positivo de sesión caducada evitado; la sesión sigue activa")
+                    recordError(prefs, "Falso positivo 401/HTML evitado")
                     false
                 } else {
-                    prefs.edit().putString(Constants.PREF_LAST_ERROR, "Sesión caducada").apply()
+                    recordError(prefs, "Sesión caducada", setCurrentError = true)
                     notifier.showSessionExpired()
                     true
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error en la sincronización", e)
-                prefs.edit().putString(Constants.PREF_LAST_ERROR, e.message ?: "Error de red").apply()
+                recordError(prefs, e.message ?: "Error de red", setCurrentError = true)
                 false
             }
+        }
+
+        private fun recordError(
+            prefs: android.content.SharedPreferences,
+            message: String,
+            setCurrentError: Boolean = false
+        ) {
+            val now = System.currentTimeMillis()
+            val lastPoll = prefs.getLong(Constants.PREF_LAST_POLL, 0L)
+            val gapMinutes = if (lastPoll > 0L) ((now - lastPoll) / 60_000L).coerceAtLeast(0L) else -1L
+            val editor = prefs.edit()
+                .putLong(Constants.PREF_LAST_ERROR_AT, now)
+                .putLong(Constants.PREF_LAST_ERROR_GAP_MINUTES, gapMinutes)
+                .putString(Constants.PREF_LAST_ERROR_HISTORY, message.take(120))
+            if (setCurrentError) {
+                editor.putString(Constants.PREF_LAST_ERROR, message)
+            }
+            editor.apply()
         }
     }
 }
