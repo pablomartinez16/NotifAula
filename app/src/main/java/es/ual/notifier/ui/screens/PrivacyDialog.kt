@@ -202,7 +202,7 @@ private fun buildDiagnosticSummary(context: Context): String {
         appendLine("• Último éxito: ${fmt(lastPoll)}")
         appendLine("• Última recuperación Wi-Fi/red: ${fmt(lastRecovery)}")
         appendLine(errorLine)
-        appendLine("• Batería sin restricciones: ${if (batteryUnrestricted) "sí" : "no"}")
-        append("• Alarmas exactas: ${if (exactAlarmsAllowed) "sí" : "no"}")
+        appendLine("• Batería sin restricciones: ${if (batteryUnrestricted) "sí" else "no"}")
+        append("• Alarmas exactas: ${if (exactAlarmsAllowed) "sí" else "no"}")
     }
 }
