@@ -1,6 +1,6 @@
 # Política de Privacidad — NotifAula (No oficial)
 
-**Última actualización:** Noviembre de 2026
+**Última actualización:** Diciembre de 2026
 
 ## 1. Carácter no oficial
 **NotifAula** es una herramienta independiente desarrollada por estudiantes y **no está afiliada, patrocinada ni respaldada por la Universidad de Almería (UAL) ni por Anthology Inc. (Blackboard)**.
